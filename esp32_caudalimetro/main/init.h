@@ -27,8 +27,9 @@
 #define WIFI_SSID           "Dacha Juncal 2.4"
 #define WIFI_PASS           "0123456789"
 
-#define MDNS_HOSTNAME       "caudalimetro-01"
-#define MDNS_INSTANCE_NAME  "ESP32 Caudalimetro"
+#define CAUDALIMETRO_ID     "01"
+#define MDNS_HOSTNAME       "caudalimetro-" CAUDALIMETRO_ID
+#define MDNS_INSTANCE_NAME  "ESP32 Caudalimetro " CAUDALIMETRO_ID
 
 #define SLEEP_TIME_MS       500
 #define SNTP_ERROR_PIN      GPIO_NUM_32

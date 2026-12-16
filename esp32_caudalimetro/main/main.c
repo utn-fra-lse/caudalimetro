@@ -27,14 +27,22 @@ static void eth_event_handler(void* arg, esp_event_base_t event_base, int32_t ev
     
     if (event_base == ETH_EVENT) {
         switch (event_id) {
-            case ETHERNET_EVENT_CONNECTED:
-                ESP_LOGI(TAG, "Cable de red conectado (Link UP)");
+            case ETHERNET_EVENT_CONNECTED: {
+                esp_eth_handle_t eth_handle = *(esp_eth_handle_t *)event_data;
+                eth_speed_t speed = ETH_SPEED_10M;
+                eth_duplex_t duplex = ETH_DUPLEX_HALF;
+                esp_eth_ioctl(eth_handle, ETH_CMD_G_SPEED, &speed);
+                esp_eth_ioctl(eth_handle, ETH_CMD_G_DUPLEX_MODE, &duplex);
+                ESP_LOGI(TAG, "Cable de red conectado (Link UP) - %s %s",
+                         (speed == ETH_SPEED_100M) ? "100Mbps" : "10Mbps",
+                         (duplex == ETH_DUPLEX_FULL) ? "Full-Duplex" : "Half-Duplex");
                 break;
+            }
             case ETHERNET_EVENT_DISCONNECTED:
                 ESP_LOGI(TAG, "Cable de red desconectado (Link DOWN)");
                 xEventGroupClearBits(eth_event_group, ETH_CONNECTED_BIT);
                 led_eth.error = true;
-                xQueueSendToBack(led_error, &led_eth, portMAX_DELAY);
+                xQueueSendToBack(led_error, &led_eth, pdMS_TO_TICKS(10));
                 break;
             case ETHERNET_EVENT_START:
                 ESP_LOGI(TAG, "Driver Ethernet iniciado");
@@ -48,10 +56,19 @@ static void eth_event_handler(void* arg, esp_event_base_t event_base, int32_t ev
     } 
     else if (event_base == IP_EVENT && event_id == IP_EVENT_ETH_GOT_IP) {
         ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
-        ESP_LOGI(TAG, "IP obtenida vía Ethernet: " IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG, "IP obtenida vía Ethernet: " IPSTR " | Mask: " IPSTR " | GW: " IPSTR,
+                 IP2STR(&event->ip_info.ip),
+                 IP2STR(&event->ip_info.netmask),
+                 IP2STR(&event->ip_info.gw));
         xEventGroupSetBits(eth_event_group, ETH_CONNECTED_BIT);
         led_eth.error = false;
-        xQueueSendToBack(led_error, &led_eth, portMAX_DELAY);
+        xQueueSendToBack(led_error, &led_eth, pdMS_TO_TICKS(10));
+    }
+    else if (event_base == IP_EVENT && event_id == IP_EVENT_ETH_LOST_IP) {
+        ESP_LOGW(TAG, "IP perdida vía Ethernet (LOST_IP)");
+        xEventGroupClearBits(eth_event_group, ETH_CONNECTED_BIT);
+        led_eth.error = true;
+        xQueueSendToBack(led_error, &led_eth, pdMS_TO_TICKS(10));
     }
 }
 

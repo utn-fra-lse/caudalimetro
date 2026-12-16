@@ -96,6 +96,7 @@ void eth_init(esp_event_handler_t handler)
     // Registrar Handlers para eventos de Ethernet e IP
     ESP_ERROR_CHECK(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_LOST_IP, handler, NULL));
 
     ESP_ERROR_CHECK(esp_eth_start(eth_handle));
 }
