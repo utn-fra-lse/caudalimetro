@@ -75,6 +75,8 @@ void eth_init(esp_event_handler_t handler)
     // NOTA: ETH_ESP32_EMAC_DEFAULT_CONFIG() ya establece por defecto 
     // el reloj RMII (EMAC_CLK_EXT_IN) de manera que se inyecta por el GPIO 0.
     // No hace falta sobreescribirlo aquí.
+    esp32_emac_config.clock_config.rmii.clock_mode = EMAC_CLK_OUT;
+    esp32_emac_config.clock_config.rmii.clock_gpio = GPIO_NUM_17;
     
     // Configuración PHY para LAN8720
     eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
