@@ -1,10 +1,39 @@
 #include "data_stg.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "DATA_STG";
+static SemaphoreHandle_t s_stg_mutex = NULL;
+
+static esp_err_t data_stg_lock(void)
+{
+    if (s_stg_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(s_stg_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static void data_stg_unlock(void)
+{
+    if (s_stg_mutex != NULL) {
+        xSemaphoreGive(s_stg_mutex);
+    }
+}
 
 esp_err_t data_stg_mount(void) 
 {
+    if (s_stg_mutex == NULL) {
+        s_stg_mutex = xSemaphoreCreateMutex();
+        if (s_stg_mutex == NULL) {
+            ESP_LOGE(TAG, "Error al crear mutex de storage");
+            return ESP_ERR_NO_MEM;
+        }
+    }
+
     data_stg_config_t data_stg_config = {
         .base_path = BASE_PATH,
         .partition_label = PARTITION_LABEL,
@@ -27,7 +56,7 @@ esp_err_t data_stg_mount(void)
     return ret;
 }
 
-esp_err_t data_stg_write_measurement(data_t *data) 
+static esp_err_t data_stg_write_measurement_locked(data_t *data) 
 {
     char file_path[64];
     struct tm time_info;
@@ -64,7 +93,16 @@ esp_err_t data_stg_write_measurement(data_t *data)
     return ESP_OK;
 }
 
-esp_err_t data_stg_read_range(time_t *start_time, time_t *end_time, data_t *buffer, size_t max_size, size_t *items_read)
+esp_err_t data_stg_write_measurement(data_t *data)
+{
+    esp_err_t lock_err = data_stg_lock();
+    if (lock_err != ESP_OK) return lock_err;
+    esp_err_t ret = data_stg_write_measurement_locked(data);
+    data_stg_unlock();
+    return ret;
+}
+
+static esp_err_t data_stg_read_range_locked(time_t *start_time, time_t *end_time, data_t *buffer, size_t max_size, size_t *items_read)
 {
     // Convertimos las fechas a struct tm para una obtener años y meses
     struct tm start_date, end_date;
@@ -174,7 +212,16 @@ esp_err_t data_stg_read_range(time_t *start_time, time_t *end_time, data_t *buff
     return ESP_OK;
 }
 
-esp_err_t data_stg_clean_old_months(void) 
+esp_err_t data_stg_read_range(time_t *start_time, time_t *end_time, data_t *buffer, size_t max_size, size_t *items_read)
+{
+    esp_err_t lock_err = data_stg_lock();
+    if (lock_err != ESP_OK) return lock_err;
+    esp_err_t ret = data_stg_read_range_locked(start_time, end_time, buffer, max_size, items_read);
+    data_stg_unlock();
+    return ret;
+}
+
+static esp_err_t data_stg_clean_old_months_locked(void) 
 {
     DIR *dir = opendir(BASE_PATH);
     if (dir == NULL) {
@@ -219,7 +266,16 @@ esp_err_t data_stg_clean_old_months(void)
     return ESP_OK;
 }
 
-esp_err_t data_stg_get_time_range(time_t *first_time, time_t *last_time)
+esp_err_t data_stg_clean_old_months(void)
+{
+    esp_err_t lock_err = data_stg_lock();
+    if (lock_err != ESP_OK) return lock_err;
+    esp_err_t ret = data_stg_clean_old_months_locked();
+    data_stg_unlock();
+    return ret;
+}
+
+static esp_err_t data_stg_get_time_range_locked(time_t *first_time, time_t *last_time)
 {
     DIR *dir = opendir(BASE_PATH);
     if(dir == NULL) {
@@ -295,6 +351,73 @@ esp_err_t data_stg_get_time_range(time_t *first_time, time_t *last_time)
     fclose(f_new);
 
     return ESP_OK;
+}
+
+esp_err_t data_stg_get_time_range(time_t *first_time, time_t *last_time)
+{
+    esp_err_t lock_err = data_stg_lock();
+    if (lock_err != ESP_OK) return lock_err;
+    esp_err_t ret = data_stg_get_time_range_locked(first_time, last_time);
+    data_stg_unlock();
+    return ret;
+}
+
+static esp_err_t data_stg_clear_all_locked(size_t *deleted_count)
+{
+    size_t count = 0;
+
+    while (1) {
+        DIR *dir = opendir(BASE_PATH);
+        if (dir == NULL) {
+            ESP_LOGE(TAG, "Error al abrir el directorio base (%s): errno=%d", BASE_PATH, errno);
+            if (deleted_count != NULL) *deleted_count = count;
+            return ESP_FAIL;
+        }
+
+        struct dirent *entry;
+        char target_name[256] = "";
+
+        while ((entry = readdir(dir)) != NULL) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+                continue;
+            }
+            strncpy(target_name, entry->d_name, sizeof(target_name) - 1);
+            target_name[sizeof(target_name) - 1] = '\0';
+            break;
+        }
+        closedir(dir);
+
+        if (target_name[0] == '\0') {
+            break;
+        }
+
+        char filepath[300];
+        snprintf(filepath, sizeof(filepath), "%s/%s", BASE_PATH, target_name);
+        if (remove(filepath) != 0) {
+            ESP_LOGE(TAG, "Error al eliminar el archivo %s: errno=%d", filepath, errno);
+            if (deleted_count != NULL) *deleted_count = count;
+            return ESP_FAIL;
+        }
+
+        ESP_LOGI(TAG, "Archivo eliminado: %s", filepath);
+        count++;
+    }
+
+    if (deleted_count != NULL) {
+        *deleted_count = count;
+    }
+
+    ESP_LOGI(TAG, "Borrado de partición storage completado. Archivos eliminados: %zu", count);
+    return ESP_OK;
+}
+
+esp_err_t data_stg_clear_all(size_t *deleted_count)
+{
+    esp_err_t lock_err = data_stg_lock();
+    if (lock_err != ESP_OK) return lock_err;
+    esp_err_t ret = data_stg_clear_all_locked(deleted_count);
+    data_stg_unlock();
+    return ret;
 }
 
 int days_in_month(int year, int month) 

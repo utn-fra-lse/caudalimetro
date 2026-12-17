@@ -15,7 +15,7 @@
 #include "esp_ota_ops.h"
 
 #define BUFFER_SIZE         256
-#define INTERVAL_MIN        0.25
+#define INTERVAL_MIN        0.5 // 0.25
 #define INTERVAL_SEC        (INTERVAL_MIN * 60) 
 
 #define CAUDAL_PIN          GPIO_NUM_14
@@ -24,7 +24,7 @@
 #define HTTP_PORT           80
 #define OTA_MAGIC_WORD      0x0
 
-#define CAUDALIMETRO_ID     "01"
+#define CAUDALIMETRO_ID     "03"
 #define MDNS_HOSTNAME       "caudalimetro-" CAUDALIMETRO_ID
 #define MDNS_INSTANCE_NAME  "ESP32 Caudalimetro " CAUDALIMETRO_ID
 

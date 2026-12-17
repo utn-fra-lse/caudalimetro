@@ -77,6 +77,14 @@ esp_err_t data_stg_get_time_range(time_t *first_time, time_t *last_time);
 void data_stg_set_mem(time_t start_time);
 
 /**
+ * @brief                           Elimina todos los archivos almacenados en la partición FAT "storage".
+ * @param[out] deleted_count        Opcional. Puntero donde se guarda la cantidad de archivos eliminados.
+ * @retval ESP_OK                   Borrado completado con éxito.
+ * @retval ESP_FAIL                 Error al abrir el directorio o eliminar algún archivo.
+ */
+esp_err_t data_stg_clear_all(size_t *deleted_count);
+
+/**
  * @brief                           Muestra los archivos y el espacio en memoria
  * @param[in] path                  String con el directorio base del sistema
  */

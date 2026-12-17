@@ -76,6 +76,67 @@ static esp_err_t data_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* Valida la key requerida para borrar los datos de storage (header X-API-Key o query ?key=...) */
+static bool validate_delete_key(httpd_req_t *req)
+{
+    char key_buf[64] = {0};
+
+    size_t hdr_len = httpd_req_get_hdr_value_len(req, "X-API-Key");
+    if (hdr_len > 0) {
+        if (hdr_len >= sizeof(key_buf)) {
+            return false;
+        }
+        if (httpd_req_get_hdr_value_str(req, "X-API-Key", key_buf, sizeof(key_buf)) == ESP_OK) {
+            return strcmp(key_buf, FLASH_DELETE_KEY) == 0;
+        }
+        return false;
+    }
+
+    char query[128] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        if (httpd_query_key_value(query, "key", key_buf, sizeof(key_buf)) == ESP_OK) {
+            return strcmp(key_buf, FLASH_DELETE_KEY) == 0;
+        }
+    }
+
+    return false;
+}
+
+/* Handler para DELETE /api/v1/data (requiere key "lse-flash-key") */
+static esp_err_t delete_data_handler(httpd_req_t *req)
+{
+    if (!validate_delete_key(req)) {
+        ESP_LOGW(TAG, "DELETE /api/v1/data rechazado: key inválida o faltante");
+        httpd_resp_set_status(req, "401 Unauthorized");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"ERROR\",\"message\":\"Invalid or missing key\"}");
+        return ESP_OK;
+    }
+
+    ESP_LOGW(TAG, "DELETE /api/v1/data autorizado: eliminando datos de la partición storage");
+
+    size_t deleted_files = 0;
+    esp_err_t err = data_stg_clear_all(&deleted_files);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Error borrando datos de storage: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"ERROR\",\"message\":\"Failed to erase storage data\"}");
+        return ESP_FAIL;
+    }
+
+    data_stg_info(BASE_PATH);
+
+    char json_response[128];
+    snprintf(json_response, sizeof(json_response),
+             "{\"status\":\"OK\",\"deleted_files\":%zu}",
+             deleted_files);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, json_response, HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+}
+
 /* Handler para POST /api/v1/ota */
 static esp_err_t ota_handler(httpd_req_t *req)
 {
@@ -190,6 +251,14 @@ httpd_handle_t start_webserver(void)
         };
         httpd_register_uri_handler(server, &uri_data);
 
+        httpd_uri_t uri_delete_data = {
+            .uri       = "/api/v1/data",
+            .method    = HTTP_DELETE,
+            .handler   = delete_data_handler,
+            .user_ctx  = NULL
+        };
+        httpd_register_uri_handler(server, &uri_delete_data);
+
         httpd_uri_t uri_ota = {
             .uri       = "/api/v1/ota",
             .method    = HTTP_POST,
@@ -198,7 +267,7 @@ httpd_handle_t start_webserver(void)
         };
         httpd_register_uri_handler(server, &uri_ota);
 
-        ESP_LOGI(TAG, "Routers HTTP registrados: /api/v1/range, /api/v1/data, /api/v1/ota");
+        ESP_LOGI(TAG, "Routers HTTP registrados: GET /api/v1/range, GET/DELETE /api/v1/data, POST /api/v1/ota");
         return server;
     }
 

@@ -105,7 +105,7 @@ void task_led_error(void *params)
                 gpio_set_level(leds[i].led_pin, toggle);
             }
             else {
-                gpio_set_level(leds[i].led_pin, 0);
+                gpio_set_level(leds[i].led_pin, 1);
             }
         }
         
